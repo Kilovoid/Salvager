@@ -398,7 +398,8 @@ namespace Salvager.Services
                 }
 
                 using var reader = new StringReader(content);
-                string title = reader.ReadLine() ?? "Untitled";
+                string title = _fileSystem.GetFileNameWithoutExtension(filePath) ?? "Untitled";
+                title = SanitizeName(title);
                 string body = reader.ReadToEnd();
                 var note = new Note(Guid.NewGuid(), title, body, _clock.GetCurrentTime(), _clock.GetCurrentTime());
                 string newContent = BuildFileContent(note);
