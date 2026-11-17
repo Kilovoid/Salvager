@@ -386,7 +386,8 @@ namespace Salvager.Services
                 }
                 title = SanitizeName(title);
                 string body = reader.ReadToEnd();
-                var note = new Note(Guid.NewGuid(), title, body, _clock.GetCurrentTime(), _clock.GetCurrentTime());
+                DateTime currentTime = _clock.GetCurrentTime();
+                var note = new Note(Guid.NewGuid(), title, body, currentTime, currentTime);
                 string newContent = BuildFileContent(note);
 
                 ReplaceForForeignFiles(filePath, newContent);
