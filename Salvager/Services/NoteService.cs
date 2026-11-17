@@ -279,33 +279,6 @@ namespace Salvager.Services
             throw new FileNotFoundException($"Note with ID {noteId} does not exist");
         }
 
-        private string SanitizeName(string title)
-        {
-            foreach (char c in _fileSystem.GetInvalidFileNameChars())
-            {
-                title = title.Replace(c, '_');
-            }
-            return title;
-        }
-
-        private string? FindNoteFileById(Guid noteId)
-        {
-            foreach (string filePath in _fileSystem.GetFiles(_notesDirectory, "*.md"))
-            {
-                try
-                {
-                    string content = _fileSystem.ReadAllText(filePath);
-                    var (note, _) = ParseFileContent(content);
-                    if (note.Id == noteId)
-                    {
-                        return filePath;
-                    }
-                }
-                catch { }
-            }
-            return null;
-        }
-
         private Note? LoadNoteByFilePath(string filePath)
         {
             try
@@ -387,36 +360,108 @@ namespace Salvager.Services
             return (note, body);
         }
 
+        private static bool HasFrontmatter(string fileContent)
+        {
+            using StringReader reader = new StringReader(fileContent);
+            string? firstLine = reader.ReadLine();
+
+            return string.Equals(firstLine, "---", StringComparison.Ordinal);
+        }
+
         private void MigrateOldFiles()
         {
             foreach (string filePath in _fileSystem.GetFiles(_notesDirectory, "*.md"))
             {
                 string content = _fileSystem.ReadAllText(filePath);
-                if (content.TrimStart().StartsWith("---"))
+                if (HasFrontmatter(content)) //недостаточно
                 {
                     continue;
                 }
 
                 using var reader = new StringReader(content);
-                string title = _fileSystem.GetFileNameWithoutExtension(filePath) ?? "Untitled";
+                string title = _fileSystem.GetFileNameWithoutExtension(filePath);
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    title = "Untitled";
+                }
                 title = SanitizeName(title);
                 string body = reader.ReadToEnd();
                 var note = new Note(Guid.NewGuid(), title, body, _clock.GetCurrentTime(), _clock.GetCurrentTime());
                 string newContent = BuildFileContent(note);
 
-                _fileSystem.WriteAllText(filePath, newContent, Encoding.UTF8);
+                ReplaceForForeignFiles(filePath, newContent);
             }
+        }
+
+        private void ReplaceForForeignFiles(string filePath, string fileContent)
+        {
+            string tempFileName = $"{Guid.NewGuid}.tmp";
+            string tempFilePath = _fileSystem.CombinePath(_notesDirectory, tempFileName);
+
+            try
+            {
+                _fileSystem.WriteAllText(tempFilePath, fileContent, Encoding.UTF8);
+                _fileSystem.ReplaceFile(tempFilePath, filePath);
+            }
+
+            finally
+            {
+                TryDeleteTempFile(tempFilePath);
+            }
+        }
+
+        private void TryDeleteTempFile(string tempFilePath)
+        {
+            try
+            {
+                if (_fileSystem.FileExists(tempFilePath))
+                {
+                    _fileSystem.DeleteFile(tempFilePath);
+                }
+            }
+            catch (IOException) { }
+
+            catch (UnauthorizedAccessException) { }
         }
 
         private string GetUniqueFileName(string baseName)
         {
             int counter = 1;
             string candidate = baseName;
-            while (_fileSystem.FileExists(_fileSystem.CombinePath(_notesDirectory, candidate+".md")))
+            while (_fileSystem.FileExists(_fileSystem.CombinePath(_notesDirectory, candidate + ".md")))
             {
                 candidate = $"{baseName} ({counter++})";
             }
             return candidate + ".md";
         }
+
+        private string SanitizeName(string title)
+        {
+            foreach (char c in _fileSystem.GetInvalidFileNameChars())
+            {
+                title = title.Replace(c, '_');
+            }
+            return title;
+        }
+
+        private string? FindNoteFileById(Guid noteId)
+        {
+            foreach (string filePath in _fileSystem.GetFiles(_notesDirectory, "*.md"))
+            {
+                try
+                {
+                    string content = _fileSystem.ReadAllText(filePath);
+                    var (note, _) = ParseFileContent(content);
+                    if (note.Id == noteId)
+                    {
+                        return filePath;
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+
     }
 }
