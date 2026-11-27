@@ -396,7 +396,7 @@ namespace Salvager.Services
 
         private void ReplaceForForeignFiles(string filePath, string fileContent)
         {
-            string tempFileName = $"{Guid.NewGuid}.tmp";
+            string tempFileName = $"{Guid.NewGuid()}.tmp";
             string tempFilePath = _fileSystem.CombinePath(_notesDirectory, tempFileName);
 
             try
