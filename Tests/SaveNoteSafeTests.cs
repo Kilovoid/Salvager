@@ -193,6 +193,7 @@ namespace Tests
             Assert.Same(expectedError, actualError);
             Assert.True(_pathAndContent.ContainsKey(path));
             Assert.Equal(oldFileContent, _pathAndContent[path]);
+            Assert.Single(_pathAndContent);
 
             _mockFileSystem.Verify(fs => fs
                 .ReplaceFile(It.IsAny<string>(), path), Times.Once);
@@ -351,6 +352,38 @@ namespace Tests
             Assert.Equal(sameNoteContent, _pathAndContent[NotePath("SameName")]);
             Assert.False(_pathAndContent.ContainsKey(path));
             Assert.Equal(2, _pathAndContent.Count);
+        }
+
+        [Fact]
+        public void SaveNote_WhenNameConflictsAndSavingFails_KeepsTitle()
+        {
+            string title = "SameName";
+            string path = NotePath(title);
+
+            Guid existingId = Guid.NewGuid();
+            string existingContent = BuildNoteContent(
+                existingId, title, "Existing Content");
+
+            _pathAndContent[path] = existingContent;
+
+            var newNote = new Note(title, "New Content");
+
+            var expectedError = new IOException("Write failed");
+
+            _mockFileSystem.Setup(fs => fs
+                .WriteAllText(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Encoding>()))
+                .Throws(expectedError);
+
+            var actualError = Assert.Throws<IOException>(() =>
+                _service.SaveNote(newNote));
+
+            Assert.Same(expectedError, actualError);
+            Assert.Equal(title, newNote.Title);
+            Assert.Equal(existingContent, _pathAndContent[path]);
+            Assert.Single(_pathAndContent);
         }
 
         [Fact]

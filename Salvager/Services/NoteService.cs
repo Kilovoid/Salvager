@@ -124,32 +124,44 @@ namespace Salvager.Services
             if (_fileSystem.FileExists(newFilePath) && oldFilePath != newFilePath)
             {
                 newFileName = GetUniqueFileName(sanitized);
-                newFilePath = _fileSystem.CombinePath(_notesDirectory, newFileName);
-                currentNote.Title = _fileSystem.GetFileNameWithoutExtension(newFilePath);
+
             }
+
+            newFilePath = _fileSystem.CombinePath(_notesDirectory, newFileName);
 
             DateTime updatedAt = _clock.GetCurrentTime();
             NoteMetadata metadata = PrepareMetadata(currentId, currentNote);
+            string metaTitle = _fileSystem.GetFileNameWithoutExtension(newFilePath);
+            metadata.Title = metaTitle;
             metadata.UpdatedAt = updatedAt;
 
             string fileContent = BuildFileContent(metadata, currentNote);
-            _fileSystem.WriteAllText(tempFilePath, fileContent, Encoding.UTF8);
 
-            if (_fileSystem.FileExists(newFilePath))
+            try
             {
-                _fileSystem.ReplaceFile(tempFilePath, newFilePath);
-            }
-            else
-            {
-                _fileSystem.MoveFile(tempFilePath, newFilePath);
-
-                if (oldFilePath != null)
+                _fileSystem.WriteAllText(tempFilePath, fileContent, Encoding.UTF8);
+                if (_fileSystem.FileExists(newFilePath))
                 {
-                    _fileSystem.DeleteFile(oldFilePath);
+                    _fileSystem.ReplaceFile(tempFilePath, newFilePath);
                 }
+                else
+                {
+                    _fileSystem.MoveFile(tempFilePath, newFilePath);
+
+                    if (oldFilePath != null)
+                    {
+                        _fileSystem.DeleteFile(oldFilePath);
+                    }
+                }
+
+                currentNote.Title = _fileSystem.GetFileNameWithoutExtension(newFilePath);
+                currentNote.Id = currentId;
+                currentNote.UpdatedAt = updatedAt;
             }
-            currentNote.Id = currentId;
-            currentNote.UpdatedAt = updatedAt;
+            finally
+            {
+                TryDeleteTempFile(tempFilePath);
+            }
         }
 
         public void DeleteNote(Guid noteId)
