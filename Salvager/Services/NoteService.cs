@@ -150,11 +150,31 @@ namespace Salvager.Services
 
                     if (oldFilePath != null)
                     {
-                        _fileSystem.DeleteFile(oldFilePath);
+                        try
+                        {
+                            _fileSystem.DeleteFile(oldFilePath);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            try
+                            {
+                                _fileSystem.DeleteFile(newFilePath);
+                            }
+                            catch (IOException exc)
+                            {
+                                _logger.Log($"Unable to restore file to original state: {oldFilePath} {exc.Message}");
+                            }
+                            catch (UnauthorizedAccessException exc)
+                            {
+                                _logger.Log($"Unable to access file and restore it: {oldFilePath} {exc.Message}");
+                            }
+                            throw;
+                        }
+
                     }
                 }
 
-                currentNote.Title = _fileSystem.GetFileNameWithoutExtension(newFilePath);
+                currentNote.Title = metaTitle;
                 currentNote.Id = currentId;
                 currentNote.UpdatedAt = updatedAt;
             }

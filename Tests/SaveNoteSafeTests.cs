@@ -387,6 +387,41 @@ namespace Tests
         }
 
         [Fact]
+        public void SaveNote_WhenOldFileDeletionFails_RemovesNewFile()
+        {
+            Guid id = Guid.NewGuid();
+            DateTime savedAt = _defaultSavedAt;
+            string oldTitle = "OldTitle";
+            string newTitle = "NewTitle";
+            string oldPath = NotePath(oldTitle);
+            string newPath = NotePath(newTitle);
+
+            string oldFileContent = BuildNoteContent(
+                id, oldTitle, "Old Content");
+
+            _pathAndContent[oldPath] = oldFileContent;
+
+            var note = new Note(
+                id, newTitle, "New Content", savedAt, savedAt);
+
+            var expectedError = new IOException("Cannot delete old file");
+
+            _mockFileSystem.Setup(fs => fs
+                .DeleteFile(oldPath))
+                .Throws(expectedError);
+
+            var actualError = Assert.Throws<IOException>(() =>
+                _service.SaveNote(note));
+
+            Assert.Same(expectedError, actualError);
+            Assert.True(_pathAndContent.ContainsKey(oldPath));
+            Assert.Equal(oldFileContent, _pathAndContent[oldPath]);
+            Assert.False(_pathAndContent.ContainsKey(newPath));
+            Assert.Single(_pathAndContent);
+            Assert.Equal(savedAt, note.UpdatedAt);
+        }
+
+        [Fact]
         public void SaveNote_DoesNotDuplicate()
         {
             Guid id = Guid.NewGuid();
