@@ -193,6 +193,7 @@ namespace Tests
             Assert.Same(expectedError, actualError);
             Assert.True(_pathAndContent.ContainsKey(path));
             Assert.Equal(oldFileContent, _pathAndContent[path]);
+            Assert.Single(_pathAndContent);
 
             _mockFileSystem.Verify(fs => fs
                 .ReplaceFile(It.IsAny<string>(), path), Times.Once);
@@ -354,6 +355,73 @@ namespace Tests
         }
 
         [Fact]
+        public void SaveNote_WhenNameConflictsAndSavingFails_KeepsTitle()
+        {
+            string title = "SameName";
+            string path = NotePath(title);
+
+            Guid existingId = Guid.NewGuid();
+            string existingContent = BuildNoteContent(
+                existingId, title, "Existing Content");
+
+            _pathAndContent[path] = existingContent;
+
+            var newNote = new Note(title, "New Content");
+
+            var expectedError = new IOException("Write failed");
+
+            _mockFileSystem.Setup(fs => fs
+                .WriteAllText(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Encoding>()))
+                .Throws(expectedError);
+
+            var actualError = Assert.Throws<IOException>(() =>
+                _service.SaveNote(newNote));
+
+            Assert.Same(expectedError, actualError);
+            Assert.Equal(title, newNote.Title);
+            Assert.Equal(existingContent, _pathAndContent[path]);
+            Assert.Single(_pathAndContent);
+        }
+
+        [Fact]
+        public void SaveNote_WhenOldFileDeletionFails_RemovesNewFile()
+        {
+            Guid id = Guid.NewGuid();
+            DateTime savedAt = _defaultSavedAt;
+            string oldTitle = "OldTitle";
+            string newTitle = "NewTitle";
+            string oldPath = NotePath(oldTitle);
+            string newPath = NotePath(newTitle);
+
+            string oldFileContent = BuildNoteContent(
+                id, oldTitle, "Old Content");
+
+            _pathAndContent[oldPath] = oldFileContent;
+
+            var note = new Note(
+                id, newTitle, "New Content", savedAt, savedAt);
+
+            var expectedError = new IOException("Cannot delete old file");
+
+            _mockFileSystem.Setup(fs => fs
+                .DeleteFile(oldPath))
+                .Throws(expectedError);
+
+            var actualError = Assert.Throws<IOException>(() =>
+                _service.SaveNote(note));
+
+            Assert.Same(expectedError, actualError);
+            Assert.True(_pathAndContent.ContainsKey(oldPath));
+            Assert.Equal(oldFileContent, _pathAndContent[oldPath]);
+            Assert.False(_pathAndContent.ContainsKey(newPath));
+            Assert.Single(_pathAndContent);
+            Assert.Equal(savedAt, note.UpdatedAt);
+        }
+
+        [Fact]
         public void SaveNote_DoesNotDuplicate()
         {
             Guid id = Guid.NewGuid();
@@ -372,6 +440,29 @@ namespace Tests
             Assert.EndsWith("Update", _pathAndContent[path]);
             Assert.Equal(id, note.Id);
         }
+
+        [Fact]
+        public void TitleContainsThreeDashes_YamlDetectionWorks()
+        {
+            string title = "this---test";
+            string content = "content";
+            //GUID нет потому что проверяем работу вместе с сохранением
+            var note = new Note(title, content);
+
+            _service.SaveNote(note);
+
+            Assert.Equal("this---test", note.Title); //работает
+            Assert.NotEqual(Guid.Empty, note.Id);
+            Guid noteId = note.Id;
+
+            var loadedNote = _service.LoadNote(note.Id);
+
+            Assert.Equal("this---test", loadedNote.Title);
+            Assert.Equal("content", loadedNote.Content);
+            Assert.Equal(noteId, loadedNote.Id);
+        }
+
+        
         //Вспомогательные методы
 
         private string NotePath(string noteTitle)

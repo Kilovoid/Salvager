@@ -70,42 +70,6 @@ namespace Salvager.Services
             return metadata;
         }
 
-        private string BuildFileContent(NoteMetadata metadata, Note note)
-        {
-            string frontmatter = _serializer.Serialize(metadata);
-            return $"---\n{frontmatter}---\n\n{note.Content}";
-        }
-
-        private string BuildFileContent(Note note)
-        {
-            var metadata = new NoteMetadata
-            {
-                Id = note.Id,
-                Title = note.Title,
-                CreatedAt = note.CreatedAt,
-                UpdatedAt = note.UpdatedAt
-            };
-            string frontmatter = _serializer.Serialize(metadata);
-            return $"---\n{frontmatter}---\n\n{note.Content}";
-        }
-        private (Note, string contentBody) ParseFileContent(string fileContent)
-        {
-            int start = fileContent.IndexOf("---");
-            if (start == -1) throw new InvalidDataException("No frontmatter found");
-
-            int end = fileContent.IndexOf("---", start + 3);
-            if (end == -1) throw new InvalidDataException("Unclosed frontmatter");
-
-            string yaml = fileContent.Substring(start + 3, end - start - 3).Trim();
-            string body = fileContent.Substring(end + 3).TrimStart('\n');
-
-            var metadata = _deserializer.Deserialize<NoteMetadata>(yaml);
-            var note = new Note(metadata.Id,
-                metadata.Title, body, metadata.CreatedAt, metadata.UpdatedAt);
-
-            return (note, body);
-        }
-
         public Note CreateNote(string title)
         {
 
@@ -160,32 +124,64 @@ namespace Salvager.Services
             if (_fileSystem.FileExists(newFilePath) && oldFilePath != newFilePath)
             {
                 newFileName = GetUniqueFileName(sanitized);
-                newFilePath = _fileSystem.CombinePath(_notesDirectory, newFileName);
-                currentNote.Title = _fileSystem.GetFileNameWithoutExtension(newFilePath);
+
             }
+
+            newFilePath = _fileSystem.CombinePath(_notesDirectory, newFileName);
 
             DateTime updatedAt = _clock.GetCurrentTime();
             NoteMetadata metadata = PrepareMetadata(currentId, currentNote);
+            string metaTitle = _fileSystem.GetFileNameWithoutExtension(newFilePath);
+            metadata.Title = metaTitle;
             metadata.UpdatedAt = updatedAt;
 
             string fileContent = BuildFileContent(metadata, currentNote);
-            _fileSystem.WriteAllText(tempFilePath, fileContent, Encoding.UTF8);
 
-            if (_fileSystem.FileExists(newFilePath))
+            try
             {
-                _fileSystem.ReplaceFile(tempFilePath, newFilePath);
-            }
-            else
-            {
-                _fileSystem.MoveFile(tempFilePath, newFilePath);
-
-                if (oldFilePath != null)
+                _fileSystem.WriteAllText(tempFilePath, fileContent, Encoding.UTF8);
+                if (_fileSystem.FileExists(newFilePath))
                 {
-                    _fileSystem.DeleteFile(oldFilePath);
+                    _fileSystem.ReplaceFile(tempFilePath, newFilePath);
                 }
+                else
+                {
+                    _fileSystem.MoveFile(tempFilePath, newFilePath);
+
+                    if (oldFilePath != null)
+                    {
+                        try
+                        {
+                            _fileSystem.DeleteFile(oldFilePath);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            try
+                            {
+                                _fileSystem.DeleteFile(newFilePath);
+                            }
+                            catch (IOException exc)
+                            {
+                                _logger.Log($"Unable to restore file to original state: {oldFilePath} {exc.Message}");
+                            }
+                            catch (UnauthorizedAccessException exc)
+                            {
+                                _logger.Log($"Unable to access file and restore it: {oldFilePath} {exc.Message}");
+                            }
+                            throw;
+                        }
+
+                    }
+                }
+
+                currentNote.Title = metaTitle;
+                currentNote.Id = currentId;
+                currentNote.UpdatedAt = updatedAt;
             }
-            currentNote.Id = currentId;
-            currentNote.UpdatedAt = updatedAt;
+            finally
+            {
+                TryDeleteTempFile(tempFilePath);
+            }
         }
 
         public void DeleteNote(Guid noteId)
@@ -315,6 +311,163 @@ namespace Salvager.Services
             throw new FileNotFoundException($"Note with ID {noteId} does not exist");
         }
 
+        private Note? LoadNoteByFilePath(string filePath)
+        {
+            try
+            {
+                string content = _fileSystem.ReadAllText(filePath);
+                var (note, _) = ParseFileContent(content);
+                return note;
+            }
+            catch { return null; }
+        }
+
+        //вспомогательные методы
+
+        private string BuildFileContent(NoteMetadata metadata, Note note)
+        {
+            string frontmatter = _serializer.Serialize(metadata);
+            return $"---\n{frontmatter}---\n\n{note.Content}";
+        }
+
+        private string BuildFileContent(Note note)
+        {
+            var metadata = new NoteMetadata
+            {
+                Id = note.Id,
+                Title = note.Title,
+                CreatedAt = note.CreatedAt,
+                UpdatedAt = note.UpdatedAt
+            };
+            string frontmatter = _serializer.Serialize(metadata);
+            return $"---\n{frontmatter}---\n\n{note.Content}";
+        }
+
+        private (Note, string contentBody) ParseFileContent(string fileContent)
+        {
+            //Надо проверить, что первая строка = ---, далее искать строку отдельную, состоящую только из ---
+            string yamlDivider = "---";
+            string? firstLine;
+            bool dividerFound = false;
+            using StringReader reader = new StringReader(fileContent);
+            firstLine = reader.ReadLine();
+
+            if (!string.Equals(yamlDivider, firstLine)) throw new InvalidDataException("No frontmatter found");
+
+            StringBuilder yamlBuilder = new StringBuilder();
+            while(reader.Peek() != -1 && !dividerFound)
+            {
+                string endCandidate = reader.ReadLine();
+                if (string.Equals("---", endCandidate))
+                {
+                    dividerFound = true;
+                }
+                else
+                {
+                    yamlBuilder.AppendLine(endCandidate);
+                }
+            }
+
+            if (!dividerFound) throw new InvalidDataException("Unclosed frontmatter");
+
+            string yaml = yamlBuilder.ToString();
+            string body = reader.ReadToEnd();
+
+            int newLineIndex = body.IndexOf("\n");
+            string beforeNewLine;
+            if (newLineIndex != -1)
+            {
+                beforeNewLine = body.Substring(0, newLineIndex);
+
+                if (string.IsNullOrWhiteSpace(beforeNewLine))
+                {
+                    body = body.Substring(newLineIndex + 1);
+                }
+            }
+
+            var metadata = _deserializer.Deserialize<NoteMetadata>(yaml);
+            var note = new Note(metadata.Id,
+                metadata.Title, body, metadata.CreatedAt, metadata.UpdatedAt);
+
+            return (note, body);
+        }
+
+        private static bool HasFrontmatter(string fileContent)
+        {
+            using StringReader reader = new StringReader(fileContent);
+            string? firstLine = reader.ReadLine();
+
+            return string.Equals(firstLine, "---", StringComparison.Ordinal);
+        }
+
+        private void MigrateOldFiles()
+        {
+            foreach (string filePath in _fileSystem.GetFiles(_notesDirectory, "*.md"))
+            {
+                string content = _fileSystem.ReadAllText(filePath);
+                if (HasFrontmatter(content)) //недостаточно
+                {
+                    continue;
+                }
+
+                using var reader = new StringReader(content);
+                string title = _fileSystem.GetFileNameWithoutExtension(filePath);
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    title = "Untitled";
+                }
+                title = SanitizeName(title);
+                string body = reader.ReadToEnd();
+                DateTime currentTime = _clock.GetCurrentTime();
+                var note = new Note(Guid.NewGuid(), title, body, currentTime, currentTime);
+                string newContent = BuildFileContent(note);
+
+                ReplaceForForeignFiles(filePath, newContent);
+            }
+        }
+
+        private void ReplaceForForeignFiles(string filePath, string fileContent)
+        {
+            string tempFileName = $"{Guid.NewGuid()}.tmp";
+            string tempFilePath = _fileSystem.CombinePath(_notesDirectory, tempFileName);
+
+            try
+            {
+                _fileSystem.WriteAllText(tempFilePath, fileContent, Encoding.UTF8);
+                _fileSystem.ReplaceFile(tempFilePath, filePath);
+            }
+
+            finally
+            {
+                TryDeleteTempFile(tempFilePath);
+            }
+        }
+
+        private void TryDeleteTempFile(string tempFilePath)
+        {
+            try
+            {
+                if (_fileSystem.FileExists(tempFilePath))
+                {
+                    _fileSystem.DeleteFile(tempFilePath);
+                }
+            }
+            catch (IOException) { }
+
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private string GetUniqueFileName(string baseName)
+        {
+            int counter = 1;
+            string candidate = baseName;
+            while (_fileSystem.FileExists(_fileSystem.CombinePath(_notesDirectory, candidate + ".md")))
+            {
+                candidate = $"{baseName} ({counter++})";
+            }
+            return candidate + ".md";
+        }
+
         private string SanitizeName(string title)
         {
             foreach (char c in _fileSystem.GetInvalidFileNameChars())
@@ -342,46 +495,6 @@ namespace Salvager.Services
             return null;
         }
 
-        private Note? LoadNoteByFilePath(string filePath)
-        {
-            try
-            {
-                string content = _fileSystem.ReadAllText(filePath);
-                var (note, _) = ParseFileContent(content);
-                return note;
-            }
-            catch { return null; }
-        }
 
-        private void MigrateOldFiles()
-        {
-            foreach (string filePath in _fileSystem.GetFiles(_notesDirectory, "*.md"))
-            {
-                string content = _fileSystem.ReadAllText(filePath);
-                if (content.TrimStart().StartsWith("---"))
-                {
-                    continue;
-                }
-
-                using var reader = new StringReader(content);
-                string title = reader.ReadLine() ?? "Untitled";
-                string body = reader.ReadToEnd();
-                var note = new Note(Guid.NewGuid(), title, body, _clock.GetCurrentTime(), _clock.GetCurrentTime());
-                string newContent = BuildFileContent(note);
-
-                _fileSystem.WriteAllText(filePath, newContent, Encoding.UTF8);
-            }
-        }
-
-        private string GetUniqueFileName(string baseName)
-        {
-            int counter = 1;
-            string candidate = baseName;
-            while (_fileSystem.FileExists(_fileSystem.CombinePath(_notesDirectory, candidate+".md")))
-            {
-                candidate = $"{baseName} ({counter++})";
-            }
-            return candidate + ".md";
-        }
     }
 }
