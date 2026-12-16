@@ -11,6 +11,7 @@ using System.Text;
 using System.Xml.Serialization;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
+using YamlDotNet.Core;
 
 namespace Salvager.Services
 {
@@ -215,6 +216,11 @@ namespace Salvager.Services
                 catch (InvalidDataException ex)
                 {
                     _logger.Log($"Invalid format in file {filePath}: {ex.Message}");
+                    continue;
+                }
+                catch (YamlException ex)
+                {
+                    _logger.Log($"Invalid YAML in file {filePath}: {ex.Message}");
                     continue;
                 }
             }
