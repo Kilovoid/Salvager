@@ -61,22 +61,36 @@ namespace Salvager.ViewModels
         }
 
         [RelayCommand]
-        private void CreateNewNote()
+        private async Task CreateNewNote()
         {
             var newNote = new Note("New Note", "");
-            _ = CreateNoteAsync(newNote);
+            await CreateNoteAsync(newNote);
         }
         private async Task CreateNoteAsync(Note note)
         {
             if (string.IsNullOrWhiteSpace(note.Title))
             {
-                await _dialogueService.ShowWarningAsync("Warning", "Check the title - it cannot be blank");
+                await _dialogueService.ShowWarningAsync(
+                    "Warning", "Check the title - it cannot be blank");
                 return;
             }
+
+            try
+            {
+                _noteService.SaveNote(note);
+            }
+            catch (Exception ex) when (
+                ex is IOException || ex is UnauthorizedAccessException)
+            {
+                await _dialogueService.ShowErrorAsync(
+                    "Error", $"Unable to create the note: {ex.Message}");
+                return;
+            }
+
             Notes.Add(note);
-            _noteService.SaveNote(note);
             SelectedNote = note;
         }
+
         [RelayCommand]
         private async Task SaveNote()
         {
@@ -140,7 +154,12 @@ namespace Salvager.ViewModels
                 await _dialogueService.ShowErrorAsync("Error", $"{ex.Message}");
                 return;
             }
-
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                await _dialogueService.ShowErrorAsync(
+                    "Error", $"Unable to delete the note: {ex.Message}");
+                return;
+            }
         }
 
         [RelayCommand]

@@ -82,9 +82,9 @@ namespace Tests
         }
 
         [Fact]
-        public void CreateNewNote_Works()
+        public async Task CreateNewNote_Works()
         {
-            _viewModel.CreateNewNoteCommand.Execute(null);
+            await _viewModel.CreateNewNoteCommand.ExecuteAsync(null);
 
             Assert.Single(_viewModel.Notes);
             Assert.Equal("New Note", _viewModel.Notes[0].Title);
@@ -92,6 +92,36 @@ namespace Tests
             Assert.NotNull(_viewModel.SelectedNoteViewModel);
             _mockService.Verify(s => s
             .SaveNote(It.IsAny<Note>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task CreateNewNote_WhenSavingFails_KeepsCurrentNote()
+        {
+            var currentNote = new Note("Existing Note", "Content");
+
+            _viewModel.Notes.Add(currentNote);
+            _viewModel.SelectedNote = currentNote;
+
+            var currentEditor = _viewModel.SelectedNoteViewModel;
+            var expectedError = new IOException("Unable to save");
+
+            _mockService.Setup(s => s
+                .SaveNote(It.IsAny<Note>()))
+                .Throws(expectedError);
+
+            _mockDialogueService.Setup(dialogue => dialogue
+                .ShowErrorAsync(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(Task.CompletedTask);
+
+            await _viewModel.CreateNewNoteCommand.ExecuteAsync(null);
+
+            Assert.Same(currentNote, Assert.Single(_viewModel.Notes));
+            Assert.Same(currentNote, _viewModel.SelectedNote);
+            Assert.Same(currentEditor, _viewModel.SelectedNoteViewModel);
+
+            _mockDialogueService.Verify(dialogue => dialogue
+                .ShowErrorAsync(It.IsAny<string>(), It.IsAny<string>()),
+                Times.Once);
         }
 
         [Fact]
@@ -184,6 +214,45 @@ namespace Tests
             Assert.NotEmpty(_viewModel.Notes);
             Assert.NotNull(_viewModel.SelectedNote);
             Assert.NotNull(_viewModel.SelectedNoteViewModel);
+        }
+
+        [Fact]
+        public async Task DeleteNote_WhenDeletingFails_KeepsCurrentNote()
+        {
+            var currentNote = new Note(
+                Guid.NewGuid(), "Existing Note", "Content",
+                DateTime.Now, DateTime.Now);
+
+            _viewModel.Notes.Add(currentNote);
+            _viewModel.SelectedNote = currentNote;
+
+            var currentEditor = _viewModel.SelectedNoteViewModel;
+            var expectedError = new IOException("Unable to delete");
+
+            _mockDialogueService.Setup(dialogue => dialogue
+                .ShowWarningAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    ButtonEnum.OkCancel))
+                .ReturnsAsync(ButtonResult.Ok);
+
+            _mockService.Setup(service => service
+                .DeleteNote(currentNote.Id))
+                .Throws(expectedError);
+
+            _mockDialogueService.Setup(dialogue => dialogue
+                .ShowErrorAsync(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(Task.CompletedTask);
+
+            await _viewModel.DeleteNoteCommand.ExecuteAsync(null);
+
+            Assert.Same(currentNote, Assert.Single(_viewModel.Notes));
+            Assert.Same(currentNote, _viewModel.SelectedNote);
+            Assert.Same(currentEditor, _viewModel.SelectedNoteViewModel);
+
+            _mockDialogueService.Verify(dialogue => dialogue
+                .ShowErrorAsync(It.IsAny<string>(), It.IsAny<string>()),
+                Times.Once);
         }
 
         [Fact]

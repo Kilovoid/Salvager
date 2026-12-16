@@ -108,7 +108,7 @@ namespace Tests
             Assert.True(note.IsDirty);
         }
         [Fact]
-        public async Task SaveNote_WhenSuccsess_ResetsSnapshot()
+        public async Task SaveNote_WhenSuccess_ResetsSnapshot()
         {
             Guid id = Guid.NewGuid();
             string title = "TestTitle";
@@ -169,7 +169,7 @@ namespace Tests
         }
 
         [Fact]
-        public void CreateNote_RemembersEditorAndUnsavedChanges()
+        public async Task CreateNote_RemembersEditorAndUnsavedChanges()
         {
             _mockEditorViewModelFactory.Setup(fc => fc
             .Create(It.IsAny<Note>())).Returns<Note>(note => new EditorViewModel(note));
@@ -179,7 +179,7 @@ namespace Tests
             _viewModel.Notes.Add(note);
             _viewModel.SelectedNote = note;
 
-            _viewModel.CreateNewNoteCommand.Execute(null);
+            await _viewModel.CreateNewNoteCommand.ExecuteAsync(null);
 
             var createdNote = _viewModel.SelectedNote;
             var createdEditor = _viewModel.SelectedNoteViewModel;
@@ -188,6 +188,9 @@ namespace Tests
             Assert.NotNull(createdEditor);
             Assert.NotSame(note, createdNote);
             Assert.Same(createdNote, createdEditor.CurrentPage);
+
+
+
 
             createdNote.Content = "New content";
             Assert.True(createdNote.IsDirty);

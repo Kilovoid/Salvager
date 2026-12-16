@@ -44,6 +44,10 @@ namespace Tests
             .GetInvalidFileNameChars())
                 .Returns(Path.GetInvalidFileNameChars());
 
+            _mockFileSystem.Setup(fs => fs
+            .GetFileNameWithoutExtension(It.IsAny<string>()))
+                .Returns<string>(path => Path.GetFileNameWithoutExtension(path));
+
             _mockClock.Setup(cl => cl
             .GetCurrentTime()).Returns(_defaultUpdatedAt);
 
