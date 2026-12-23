@@ -1,21 +1,38 @@
-<UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Salvager.ViewModels"
-             x:Class="Salvager.Views.EditorView"
-             x:DataType="vm:EditorViewModel">
+<UserControl
+    x:Class="Salvager.Views.EditorView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:markdown="using:MarkView.Avalonia"
+    xmlns:vm="using:Salvager.ViewModels"
+    x:DataType="vm:EditorViewModel">
 
     <DockPanel>
-        <TextBox DockPanel.Dock="Top"
-                 Text="{Binding CurrentPage.Title}"
-                 PlaceholderText="Заголовок заметки"
-                 Margin="5"
-                 FontSize="16" />
-        
-        <TextBox Text="{Binding CurrentPage.Content}"
-                 AcceptsReturn="True"
-                 TextWrapping="Wrap"
-                 Margin="5"
-                 FontSize="14" />
+        <TextBox
+            Margin="5"
+            DockPanel.Dock="Top"
+            FontSize="16"
+            PlaceholderText="Заголовок заметки"
+            Text="{Binding CurrentPage.Title}" />
+
+        <Grid ColumnDefinitions="*,5,*">
+            <TextBox
+                Grid.Column="0"
+                Margin="5"
+                AcceptsReturn="True"
+                FontSize="14"
+                Text="{Binding CurrentPage.Content, Mode=TwoWay}"
+                TextWrapping="Wrap" />
+
+            <GridSplitter
+                Grid.Column="1"
+                HorizontalAlignment="Stretch"
+                ResizeDirection="Columns" />
+
+            <markdown:MarkdownViewer
+                Grid.Column="2"
+                Margin="5"
+                Markdown="{Binding CurrentPage.Content, Mode=OneWay}" />
+        </Grid>
     </DockPanel>
 
 </UserControl>
