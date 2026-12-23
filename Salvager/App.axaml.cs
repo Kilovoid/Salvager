@@ -7,7 +7,6 @@ using Salvager.Views;
 using Salvager.Services;
 using System.Text;
 using System;
-using Microsoft.Extensions.Logging;
 using System.IO;
 using Avalonia.Threading;
 using MsBox.Avalonia.Dto;
